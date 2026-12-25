@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<!-- connect-src: tylko własne pliki i Google Gemini (odczyt zdjęć darmowym kluczem) -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' data: https://generativelanguage.googleapis.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<!-- connect-src: tylko własne pliki Google Gemini (odczyt zdjęć darmowym kluczem) i Wikipedia (herby) -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://upload.wikimedia.org; connect-src 'self' data: https://generativelanguage.googleapis.com https://en.wikipedia.org https://upload.wikimedia.org; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
 <meta name="format-detection" content="telephone=no">
@@ -27,6 +27,7 @@
 <div id="toast" role="status" aria-live="polite" popover="manual"></div>
 <input id="shot" type="file" accept="image/*" capture="environment" hidden>
 <input id="pick" type="file" accept="image/*" multiple hidden>
+<input id="crest" type="file" accept="image/*" hidden>
 <input id="load" type="file" accept=".json,application/json" hidden>
 <script type="module" src="app.js"></script>
 </body>

@@ -1,8 +1,8 @@
 // Po każdej zmianie plików aplikacji podbij numer wersji (ten sam co VERSION w app.js).
-const CACHE = 'kadra-v1';
+const CACHE = 'kadra-v2';
 // Duży, niezmienny czytnik pobierany przy pierwszym użyciu. Zmień numer po jego podmianie.
 const LIBS = 'kadra-biblioteki-1';
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'core.js', 'read.js', 'manifest.webmanifest', 'drewno.webp', 'drewno-ciemne.webp',
+const FILES = ['./', 'index.html', 'style.css', 'app.js', 'core.js', 'club.js', 'read.js', 'manifest.webmanifest', 'drewno.webp', 'drewno-ciemne.webp',
   ...[500, 600, 700].flatMap(w => [`fonts/semi-latin-${w}.woff2`, `fonts/semi-latin-ext-${w}.woff2`]), 'ikona-180.png', 'ikona-192.png', 'ikona-512.png'];
 
 self.addEventListener('install', e => {
