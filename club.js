@@ -5,10 +5,12 @@ export class ClubError extends Error {}
 const API = 'https://en.wikipedia.org/w/api.php?format=json&formatversion=2&origin=*&action=query';
 async function get(url, as) {
   for (let i = 0; ; i++) {
-    let r; try { r = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(15000) }); } catch { throw new ClubError(navigator.onLine ? 'Wikipedia nie odpowiada. Spróbuj za chwilę.' : 'Nie ma internetu.'); }
-    if (r.ok) return r[as]();
-    if (r.status !== 429 || i) throw new ClubError(r.status === 429 ? 'Wikipedia prosi o chwilę przerwy. Spróbuj za minutę.' : `Wikipedia chwilowo nie działa (błąd ${r.status}).`);
-    await new Promise(ok => setTimeout(ok, 2500));
+    let r = null; try { r = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(15000) }); } catch { /* zerwane albo odmowa bez nagłówków */ }
+    if (r?.ok) return r[as]();
+    if (!navigator.onLine) throw new ClubError('Nie ma internetu.');
+    if (i > 2 || r && r.status !== 429 && r.status < 500) throw new ClubError(r?.status === 429 ? 'Wikipedia prosi o chwilę przerwy. Spróbuj za minutę.' : 'Wikipedia nie odpowiada. Spróbuj za chwilę.');
+    // Przy tłoku Wikipedia sama mówi, ile odczekać
+    await new Promise(ok => setTimeout(ok, Math.min(30, +r?.headers.get('retry-after') || 3) * 1000 + 500));
   }
 }
 /** Polskie nazwy miast na te, których używa angielska Wikipedia. */

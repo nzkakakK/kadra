@@ -3,7 +3,7 @@ import { searchClubs, dress, autoClub, crestFrom, theme, sameClub, ink, light, C
 import { scan, checkKey, ReadError } from './read.js';
 
 /** Numer zgodny z CACHE w sw.js. */
-const VERSION = 2;
+const VERSION = 3;
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const view = $('#view'), top = $('#top'), tabs = $('#tabs'), sheet = $('#sheet'), toastEl = $('#toast');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -246,6 +246,7 @@ const huntSheet = () => [hunt.add ? 'Dodaj klub' : 'Herb i barwy', `<form id="hu
   ${hunt.add && hunt.q && !hunt.busy ? `<button class="btn" data-act="plain">Dodaj „${esc(hunt.q)}” bez herbu</button>` : ''}`];
 async function seek() {
   const h = hunt; h.busy = 'Szukam klubu…'; h.err = h.list = null; redraw();
+  setTimeout(() => { if (h.busy === 'Szukam klubu…') { h.busy = 'Wikipedia jest zajęta, czekam na odpowiedź…'; if (hunt === h && stack.at(-1) === huntSheet) redraw(); } }, 6000);
   try { h.list = await searchClubs(h.q); } catch (e) { h.err = e instanceof ClubError ? e.message : 'Nie udało się wyszukać klubu.'; }
   h.busy = null; if (hunt === h && stack.at(-1) === huntSheet) redraw();
 }

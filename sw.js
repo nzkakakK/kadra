@@ -1,5 +1,5 @@
 // Po każdej zmianie plików aplikacji podbij numer wersji (ten sam co VERSION w app.js).
-const CACHE = 'kadra-v2';
+const CACHE = 'kadra-v3';
 // Duży, niezmienny czytnik pobierany przy pierwszym użyciu. Zmień numer po jego podmianie.
 const LIBS = 'kadra-biblioteki-1';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'core.js', 'club.js', 'read.js', 'manifest.webmanifest', 'drewno.webp', 'drewno-ciemne.webp',
