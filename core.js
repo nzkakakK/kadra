@@ -45,17 +45,36 @@ export const fold = s => String(s ?? '').toLowerCase().replace(/ł/g, 'l').repla
 
 /* ---------- Pozycje zapisane tak jak w grze: „O (PŚ), DP”, „M/AM (RL)”, „GK” ---------- */
 const LINES = { GK: 'GK', BR: 'GK', D: 'D', O: 'D', WB: 'WB', WO: 'WB', CO: 'WB', DM: 'DM', DP: 'DM', M: 'M', P: 'M', AM: 'AM', OP: 'AM', ST: 'ST', S: 'ST', N: 'ST', NA: 'ST' };
+const WORDS = {
+  GK: 'bramkarz goalkeeper keeper torwart', DC: 'so cb dc srodkowy obronca|stoper|central defender|centre back|center back|defender (centre)', DL: 'lo lb lewy obronca|left back|defender (left)', DR: 'po rb prawy obronca|right back|defender (right)',
+  WBL: 'lwb lwo lcbs lewy wahadlowy|lewy cofniety skrzydlowy|left wing back|wing back (left)', WBR: 'rwb pwo pcbs prawy wahadlowy|prawy cofniety skrzydlowy|right wing back|wing back (right)', DM: 'dsp cdm dmc spd defensywny pomocnik|defensive midfielder',
+  MC: 'sp cm mc srodkowy pomocnik|central midfielder|midfielder (centre)', ML: 'lp lm lewy pomocnik|left midfielder|midfielder (left)', MR: 'pp rm prawy pomocnik|right midfielder|midfielder (right)',
+  AMC: 'spo osp cam amc ofensywny pomocnik|attacking midfielder|attacking midfielder (centre)', AML: 'ls lw lsk aml lewy skrzydlowy|lewy napastnik|left winger|attacking midfielder (left)', AMR: 'ps rw psk amr prawy skrzydlowy|prawy napastnik|right winger|attacking midfielder (right)',
+  ST: 'sn cf fw st n napastnik|srodkowy napastnik|striker|forward|centre forward|center forward'
+};
+const NAMES = {};
+for (const [k, v] of Object.entries(WORDS)) for (const [i, part] of v.split('|').entries()) {
+  // Przed pierwszą kreską stoją skróty, a po nich pierwsza pełna nazwa
+  if (i) { NAMES[part] = k; continue; }
+  const w = part.split(' '), full = w.findIndex(x => x.length > 4); (full < 0 ? w : w.slice(0, full)).forEach(x => { NAMES[x] = k; }); if (full >= 0) { NAMES[w.slice(full).join(' ')] = k; if (k === 'GK') w.forEach(x => { NAMES[x] = k; }); }
+}
+/** Rozumie „O (PŚ), DP”, „O PŚ”, „D/WB (L)”, „AM RL”, „ŚO”, „CB/RB” i pełne nazwy. */
 export function parsePos(s) {
   const out = new Set();
-  const t = String(s ?? '').toUpperCase().replace(/Ś/g, 'C').replace(/[\[{]/g, '(').replace(/[\]}]/g, ')').replace(/\+\s*\d+/g, ' ');
-  for (const m of t.matchAll(/(GK|BR|WB|WO|CO|DM|DP|AM|OP|ST|NA|[DOMPSN])((?:\s*[\/,]\s*(?:WB|WO|CO|DM|DP|AM|OP|ST|[DOMPN])(?![A-Z]))*)(?:\s*\(\s*([RLCPS]{1,3})\s*\))?(?![A-Z])/g)) {
-    const names = [m[1], ...m[2].split(/[\/,]/).map(x => x.trim()).filter(Boolean)], sides = (m[3] || '').replace(/P/g, 'R').replace(/S/g, 'C');
-    for (const n of names) {
-      const l = LINES[n];
-      if (l === 'GK' || l === 'DM' || l === 'ST') out.add(l);
-      else for (const x of sides || (l === 'WB' ? 'LR' : 'C')) if (POS[l + x]) out.add(l + x);
-    }
-  }
+  const t = String(s ?? '').replace(/[\[{]/g, '(').replace(/[\]}]/g, ')').replace(/\+\s*\d+/g, ' ').replace(/\)(?=\s*\p{L})/gu, '),');
+  const line = new RegExp('^(' + Object.keys(LINES).sort((a, b) => b.length - a.length).join('|') + ')$');
+  const one = x => {
+    const f = fold(x).replace(/\./g, '').replace(/\s+/g, ' ').trim(); if (!f) return true;
+    // „PŚ” i „ŚO” bez ogonków byłyby niejednoznaczne, dlatego nazwy sprawdzamy przed zapisem z gry
+    if (NAMES[f] && !/^(N|ST)\s*\(/.test(x)) { out.add(NAMES[f]); return true; }
+    const m = x.toUpperCase().trim().match(/^([A-Z]{1,2}(?:\s*\/\s*[A-Z]{1,2})*)(?:\s*\(\s*([RLCPŚS\s\/,]+)\s*\)|\s+([RLCPŚS]{1,3}))?$/); if (!m) return false;
+    const names = m[1].split('/').map(n => n.trim()); if (!names.every(n => line.test(n))) return false;
+    const sides = (m[2] || m[3] || '').replace(/[ŚS]/g, 'C').replace(/P/g, 'R').replace(/[^RLC]/g, '');
+    for (const n of names) { const l = LINES[n]; if (/^(GK|DM|ST)$/.test(l)) out.add(l); else for (const y of sides || (l === 'WB' ? 'LR' : 'C')) if (POS[l + y]) out.add(l + y); }
+    return true;
+  };
+  // Przecinek w nawiasie nie dzieli pozycji
+  for (const c of t.split(/[,;|\n](?![^(]*\))/)) if (!one(c)) c.split('/').forEach(one);
   return KEYS.filter(k => out.has(k));
 }
 export const isEnglish = s => /\b(GK|ST|AM|WB|DM)\b|\bD\s*\(|\bM\s*\(/.test(s);
@@ -81,35 +100,54 @@ export const total = p => p.apps == null ? null : p.apps + (p.subs || 0);
 export const strength = p => (p.ability ?? 2.5) + ((p.rating || 6.6) - 6.8) * 1.2 + Math.min(total(p) || 0, 30) / 30 * 0.8;
 
 /* ---------- Hierarchia ---------- */
-const NEAR = { DL: ['WBL', 'ML'], DR: ['WBR', 'MR'], DC: ['DM', 'DR', 'DL'], WBL: ['DL', 'ML'], WBR: ['DR', 'MR'], DM: ['MC', 'DC'], MC: ['DM', 'AMC'], ML: ['AML', 'WBL'], MR: ['AMR', 'WBR'], AML: ['ML', 'AMC', 'ST'], AMR: ['MR', 'AMC', 'ST'], AMC: ['MC', 'AML', 'AMR', 'ST'], ST: ['AMC', 'AML', 'AMR'], GK: [] };
-export function options(p, shape) {
-  const own = (p.pos || []).filter(k => shape[k]);
-  if (own.length) return own;
-  for (const k of p.pos || []) { const n = NEAR[k].find(x => shape[x]); if (n) return [n]; }
-  return [];
-}
-/** Dokłada do hierarchii tych, których jeszcze nie ma na żadnej pozycji ustawienia. Istniejącej kolejności nie rusza. */
-export function assign(s, only) {
-  const shape = s.shape, placed = new Set(used(shape).flatMap(k => s.depth[k] || []));
-  const todo = s.players.filter(p => !placed.has(p.id) && (!only || only.has(p.id))).map(p => ({ p, o: options(p, shape) })).filter(x => x.o.length);
-  const put = (p, k) => {
-    const l = s.depth[k] ||= [];
-    // Nowy trafia przed słabszych, ale tylko od końca, więc ręczna kolejność na górze zostaje
-    let i = l.length;
-    if (fresh.has(k)) while (i > 0 && better(p, s.players.find(x => x.id === l[i - 1]), k)) i--;
-    l.splice(i, 0, p.id);
-  };
-  const better = (a, b, k) => !b || (a.picked === k) - (b.picked === k) > 0 || ((a.picked === k) === (b.picked === k) && strength(a) > strength(b));
-  const fresh = new Set(KEYS.filter(k => !(s.depth[k] || []).length));
-  // Najpierw ustawieni w grze na konkretnej pozycji, potem ci z najmniejszym wyborem, a w nich najlepsi
-  const rank = x => (x.p.picked && shape[x.p.picked] ? 0 : x.o.length);
-  todo.sort((a, b) => rank(a) - rank(b) || strength(b.p) - strength(a.p));
-  for (const { p, o } of todo) {
-    const k = p.picked && shape[p.picked] ? p.picked : o.reduce((a, b) => (s.depth[b] || []).length / shape[b] < (s.depth[a] || []).length / shape[a] ? b : a);
-    put(p, k);
+/** Pozycje zawodnika, które są w tym ustawieniu. Tylko te, na których naprawdę umie grać. */
+export const options = (p, shape) => (p.pos || []).filter(k => shape[k]);
+
+/** Najlepsza jedenastka: cały skład naraz, żeby nikt nie zajął miejsca komuś, kto umie grać tylko tam. Zwraca Map id → pozycja. */
+export function eleven(players, shape) {
+  const slots = used(shape).flatMap(k => Array(shape[k]).fill(k)), n = slots.length, m = Math.max(players.length, 0) + n, BIG = 1000, res = new Map();
+  if (!n) return res;
+  // Koszt: im lepszy zawodnik, tym mniejszy; miejsce bez pasującego zostaje puste
+  const cost = (i, j) => { const p = players[j]; if (!p) return BIG; if (!p.pos.includes(slots[i])) return BIG * 10; return 50 - strength(p) * 4 - (p.picked === slots[i] ? 30 : 0) + p.pos.length * 0.1; };
+  const u = Array(n + 1).fill(0), v = Array(m + 1).fill(0), at = Array(m + 1).fill(0), way = Array(m + 1).fill(0);
+  for (let i = 1; i <= n; i++) {
+    at[0] = i; let j0 = 0; const min = Array(m + 1).fill(Infinity), done = Array(m + 1).fill(false);
+    do {
+      done[j0] = true; const i0 = at[j0]; let d = Infinity, j1 = 0;
+      for (let j = 1; j <= m; j++) if (!done[j]) { const c = cost(i0 - 1, j - 1) - u[i0] - v[j]; if (c < min[j]) { min[j] = c; way[j] = j0; } if (min[j] < d) { d = min[j]; j1 = j; } }
+      for (let j = 0; j <= m; j++) if (done[j]) { u[at[j]] += d; v[j] -= d; } else min[j] -= d;
+      j0 = j1;
+    } while (at[j0]);
+    do { const j1 = way[j0]; at[j0] = at[j1]; j0 = j1; } while (j0);
   }
-  return todo.length;
+  for (let j = 1; j <= players.length; j++) if (at[j] && players[j - 1].pos.includes(slots[at[j] - 1])) res.set(players[j - 1].id, slots[at[j] - 1]);
+  return res;
 }
+const allowed = (s, p, k) => p.pos.includes(k) && !(s.off?.[k] || []).includes(p.id);
+/** Kolejność na pozycji: pierwszy skład, zmiennicy, na końcu ci, którzy grają w pierwszym składzie gdzie indziej. */
+function order(s, k, xi) {
+  const rank = p => xi.get(p.id) === k ? 0 : xi.has(p.id) ? 2 : 1;
+  return s.players.filter(p => !p.target && allowed(s, p, k)).sort((a, b) => rank(a) - rank(b) || strength(b) - strength(a)).map(p => p.id);
+}
+/** Układa wszystko od nowa. Planowane transfery zostają na swoich miejscach w kolejce. */
+export function arrange(s) {
+  const goal = new Set(s.players.filter(p => p.target).map(p => p.id)), xi = eleven(s.players.filter(p => !p.target), s.shape);
+  for (const k of KEYS) {
+    const was = s.depth[k] || [], now = s.shape[k] ? order(s, k, xi) : [];
+    was.forEach((id, i) => { if (goal.has(id)) now.splice(Math.min(i, now.length), 0, id); });
+    s.depth[k] = now;
+  }
+}
+/** Dopisuje brakujących na wszystkie ich pozycje. Ręcznej kolejności nie rusza. */
+export function assign(s) {
+  if (!s.touched) return arrange(s);
+  const xi = new Map(); for (const k of used(s.shape)) for (const id of (s.depth[k] || []).slice(0, s.shape[k])) xi.set(id, k);
+  const empty = used(s.shape).filter(k => !(s.depth[k] || []).length);
+  if (empty.length) { const free = s.players.filter(p => !p.target && !xi.has(p.id)); for (const [id, k] of eleven(free, Object.fromEntries(empty.map(k => [k, s.shape[k]])))) xi.set(id, k); }
+  for (const k of used(s.shape)) { const l = s.depth[k] ||= [], has = new Set(l); l.push(...order(s, k, xi).filter(id => !has.has(id))); }
+}
+/** Po zmianie pozycji zawodnika zdejmuje go stamtąd, gdzie już nie pasuje. */
+export function settle(s, p) { for (const k of KEYS) if (s.depth[k] && !p.pos.includes(k)) s.depth[k] = s.depth[k].filter(id => id !== p.id); }
 
 /* ---------- Łączenie z tym, co już jest ---------- */
 const parts = n => fold(n).replace(/[^a-z\s.'-]/g, '').replace(/\./g, '. ').split(/\s+/).filter(Boolean);

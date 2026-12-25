@@ -157,3 +157,5 @@ select { padding-right: 30px; background-image: linear-gradient(45deg, #0000 50%
 .shirt.new text { fill: #a81f27 }
 .hero2 + .colors { margin-top: 14px }
 .hero2 .btn:first-child { margin-top: 0 }
+.bk.else { opacity: .62; font-style: normal } .bk { text-align: left; border: 0; margin: 0 -3px; line-height: 17px } .bk:first-of-type { border: 0 } .st + .bk { border-top: 1px solid var(--line) } .bk:last-child { margin-bottom: -2px } .bk.none { text-align: center; font-size: 12px }
+.home { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap }

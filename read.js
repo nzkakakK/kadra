@@ -24,7 +24,7 @@ const API = 'https://generativelanguage.googleapis.com/v1beta/models';
 const MODELS = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-3.5-flash-lite'];
 const str = { type: 'STRING', nullable: true }, int = { type: 'INTEGER', nullable: true }, dec = { type: 'NUMBER', nullable: true };
 const PROPS = {
-  name: { type: 'STRING' }, positions: str, picked: str, number: int, age: int, apps: str, goals: int, assists: int, rating: dec, minutes: int,
+  name: { type: 'STRING' }, positions: str, codes: { type: 'ARRAY', items: { type: 'STRING', enum: KEYS } }, picked: { type: 'STRING', nullable: true, enum: KEYS }, number: int, age: int, apps: str, goals: int, assists: int, rating: dec, minutes: int,
   ability: dec, potential: dec, contract: str, value: str, wage: str, role: str,
   extra: { type: 'ARRAY', items: { type: 'OBJECT', required: ['n', 'v'], properties: { n: { type: 'STRING' }, v: { type: 'STRING' } } } }
 };
@@ -36,7 +36,9 @@ const RULES = `To zdjęcia ekranu gry Football Manager: lista kadry, taktyka alb
 - Przepisuj wiernie z tabeli, wiersz po wierszu. Pilnuj, żeby liczby trafiły do właściwego zawodnika i właściwej kolumny. Czego nie widać, to null. Nigdy nie uzupełniaj z własnej wiedzy o piłkarzach.
 - name: imię i nazwisko tak jak na ekranie, z polskimi i obcymi znakami. Bez numeru i plakietek (np. Wnt, Inj, Agn).
 - positions: pozycje, na których zawodnik umie grać, dokładnie jak na ekranie, np. „O (PŚ), DP” albo „D/WB (L)”.
-- picked: pozycja, na której jest teraz ustawiony w składzie (kolumna typu Pkd/Wyb albo miejsce na boisku), np. „D (C)”. Dla rezerwowych (S1, S2, Rez) null.
+- positions bierz z kolumny z pozycjami zawodnika (Positions, Pozycje), nie z kolumny roli taktycznej ani z miejsca w składzie.
+- codes: te same pozycje zapisane kodami, wszystkie, które wynikają z positions. GK bramkarz, DL/DC/DR lewy/środkowy/prawy obrońca, WBL/WBR lewy/prawy wahadłowy, DM defensywny pomocnik, ML/MC/MR lewy/środkowy/prawy pomocnik, AML/AMC/AMR lewy skrzydłowy/ofensywny środkowy pomocnik/prawy skrzydłowy, ST napastnik. W polskiej wersji P w nawiasie to prawa strona, L lewa, Ś środek: „O (PŚ), DP” to DR, DC, DM, a „OP (PL)” to AMR, AML. W angielskiej R prawa, L lewa, C środek.
+- picked: kod pozycji, na której jest teraz ustawiony w składzie (kolumna typu Pkd/Wyb albo miejsce na boisku). Dla rezerwowych (S1, S2, Rez) i gdy składu nie widać: null.
 - apps: występy w tym sezonie jak na ekranie, razem z nawiasem, np. „22 (5)”. goals, assists, minutes z tego sezonu.
 - rating: średnia ocena, np. 7.12. ability i potential: liczba złotych gwiazdek od 0 do 5, z połówkami.
 - contract: data końca kontraktu. value: wartość. wage: pensja. role: status lub czas gry w zespole.
@@ -75,8 +77,10 @@ const within = (v, a, b) => { v = num(v); return v != null && v >= a && v <= b ?
 const text = (v, n = 40) => { v = String(v ?? '').trim(); return !v || /^(null|-|–|n\/a|brak)$/i.test(v) ? null : v.slice(0, n); };
 function tidy(r) {
   const [a, s] = apps(r.apps), half = v => { v = within(v, 0, 5); return v ? Math.round(v * 2) / 2 : null; };
+  // Zapis z nawiasem jest jednoznaczny; przy innych pewniejsze są kody
+  const codes = KEYS.filter(k => (r.codes || []).includes(k)), own = parsePos(r.positions);
   const p = {
-    name: text(r.name, 50), raw: text(r.positions, 60), pos: parsePos(r.positions), picked: parsePos(r.picked)[0] || null, num: within(r.number, 1, 99), age: within(r.age, 14, 50),
+    name: text(r.name, 50), raw: text(r.positions, 60), pos: own.length && (/\(/.test(r.positions) || !codes.length) ? own : codes, picked: KEYS.includes(r.picked) ? r.picked : null, num: within(r.number, 1, 99), age: within(r.age, 14, 50),
     apps: a, subs: a == null ? null : s, goals: within(r.goals, 0, 200), assists: within(r.assists, 0, 200), rating: within(r.rating, 1, 10), minutes: within(r.minutes, 0, 9999),
     ability: half(r.ability), potential: half(r.potential), contract: text(r.contract, 20), value: text(r.value, 30), wage: text(r.wage, 30), role: text(r.role, 40),
     extra: (r.extra || []).map(e => ({ n: text(e.n, 24), v: text(e.v, 16) })).filter(e => e.n && e.v).slice(0, 8)

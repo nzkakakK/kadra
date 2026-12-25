@@ -1,9 +1,9 @@
-import { POS, KEYS, FORMATIONS, MAXN, used, fold, parsePos, posText, num, apps, total, strength, options, assign, findPlayer, absorb } from './core.js';
+import { POS, KEYS, FORMATIONS, MAXN, used, fold, parsePos, posText, num, apps, total, strength, options, assign, arrange, settle, findPlayer, absorb } from './core.js';
 import { searchClubs, dress, autoClub, crestFrom, theme, sameClub, ink, light, ClubError } from './club.js';
 import { scan, checkKey, ReadError } from './read.js';
 
 /** Numer zgodny z CACHE w sw.js. */
-const VERSION = 3;
+const VERSION = 4;
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const view = $('#view'), top = $('#top'), tabs = $('#tabs'), sheet = $('#sheet'), toastEl = $('#toast');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -25,7 +25,7 @@ const COLORS = { '#b3121d': 'Czerwony', '#7a1330': 'Bordowy', '#c2560c': 'Pomara
 
 /* ---------- Dane (tylko w tym telefonie) ---------- */
 const KEY = 'kadra.dane';
-const blank = () => ({ id: uid(), team: { name: '', color: '#b3121d', second: '#f4efe2', shirt: '#b3121d', pal: [], crest: null, theme: 'paper', lang: 'pl', cur: '€' }, formation: '4-3-3 z DP', shape: { ...FORMATIONS['4-3-3 z DP'] }, players: [], depth: {} });
+const blank = () => ({ id: uid(), team: { name: '', color: '#b3121d', second: '#f4efe2', shirt: '#b3121d', pal: [], crest: null, theme: 'paper', lang: 'pl', cur: '€' }, formation: '4-3-3 z DP', shape: { ...FORMATIONS['4-3-3 z DP'] }, players: [], depth: {}, off: {}, old: null, touched: false, layout: 2 });
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); v ? localStorage.setItem(k, v) : localStorage.removeItem(k); return true; } catch { return null; } };
 /** Wszystkie kluby; S to ten, który jest teraz na ekranie. */
 let D = { v: 2, at: '', clubs: [blank()] }, S = D.clubs[0];
@@ -47,7 +47,8 @@ function sane(d) {
     mark: MARKS[p.mark] ? p.mark : null, ...(p.target && { target: true, prio: !!p.prio, kind: KIND[p.kind] ? p.kind : 'buy', stage: STAGE[p.stage] ? p.stage : 'idea', when: WHEN[p.when] ? p.when : 'next' })
   }));
   const ids = new Set(players.map(p => p.id));
-  return { id: String(d.id ?? '').replace(/[^\w-]/g, '') || uid(), team, formation: t(d.formation) || b.formation, shape: Object.keys(shape).length ? shape : b.shape, players, depth: Object.fromEntries(KEYS.map(k => [k, [...new Set(arr(d.depth?.[k]))].filter(i => ids.has(i))])) };
+  const lists = v => Object.fromEntries(KEYS.map(k => [k, [...new Set(arr(v?.[k]))].filter(i => ids.has(i))]));
+  return { touched: !!d.touched, layout: d.layout === 2 ? 2 : 1, off: lists(d.off), old: d.old ? lists(d.old) : null, id: String(d.id ?? '').replace(/[^\w-]/g, '') || uid(), team, formation: t(d.formation) || b.formation, shape: Object.keys(shape).length ? shape : b.shape, players, depth: lists(d.depth) };
 }
 function save() { if (!store(KEY, JSON.stringify(D))) toast('Telefon nie pozwolił zapisać danych. Zwolnij miejsce i spróbuj ponownie.'); navigator.storage?.persist?.(); }
 /** Zmiana z możliwością cofnięcia. */
@@ -127,23 +128,28 @@ function plan() {
   <section class="panel plan"><div class="row"><button class="select" data-act="formation"><b>${esc(S.formation)}</b>${icon(I.down)}</button>${seg('pview', planView, [['pitch', 'Boisko'], ['depth', 'Lista']])}</div>
   <dl class="facts"><div><dt>Śr. wieku</dt><dd>${avg(ages, p => p.age, 1)}</dd></div><div><dt>Śr. ocena</dt><dd>${avg(rs, p => p.rating, 2)}</dd></div><div><dt>Bez zmiennika</dt><dd class="${weak.length ? 'bad' : ''}">${weak.length}</dd></div></dl>
   ${planView === 'pitch' ? pitch() : `<div class="depth">${used(S.shape).map(k => `<button class="dl" data-act="pos" data-v="${k}"><span class="dh">${tag(k)}<b>${POS[k].name}</b></span>${active(k).map((p, i) => `<span class="dp ${tone(p)} ${i < S.shape[k] ? 'xi' : ''}"><i>${i + 1}</i><span>${esc(p.name)}</span>${mark(p)}${rate(p.rating)}</span>`).join('') || '<span class="dp none">Nikogo na tej pozycji</span>'}</button>`).join('')}</div>`}
+  <button class="btn" data-act="auto">Ułóż automatycznie</button>${S.old ? '<button class="btn" data-act="old">Przywróć poprzednią kolejność</button>' : ''}
   ${lost.length ? `<button class="note" data-act="lost">${people(lost.length)} poza ustawieniem<span>Pokaż</span></button>` : ''}
   <p class="legend">${Object.entries(MARKS).map(([k, m]) => `<span><i class="${k}"></i>${m.name}</span>`).join('')}<span><i class="target"></i>Planowany transfer</span></p></section>`;
 }
 function pitch() {
-  const lines = [5, 4, 3, 2, 1, 0].filter(l => used(S.shape).some(k => POS[k].line === l)), H = 111, h = lines.length * H + 8;
+  const lines = [5, 4, 3, 2, 1, 0].filter(l => used(S.shape).some(k => POS[k].line === l)), at = [6]; let h = 6;
+  for (const l of lines) { const most = Math.max(...KEYS.filter(k => POS[k].line === l && S.shape[k]).map(k => Math.ceil(active(k).length / S.shape[k]))); h += 98 + Math.max(0, most - 1) * 17; at.push(h); }
+  h += 2;
   const seen = {}; used(S.shape).forEach(k => active(k).slice(0, S.shape[k]).forEach(p => { seen[p.id] = (seen[p.id] || 0) + 1; }));
   const cards = lines.flatMap((l, row) => {
     const ks = KEYS.filter(k => POS[k].line === l && S.shape[k]), C = ks.find(k => POS[k].side === 'C'), n = C ? S.shape[C] : 0, L = ks.find(k => POS[k].side === 'L'), R = ks.find(k => POS[k].side === 'R'), wide = !!(L || R);
     const xs = n === 1 ? [50] : n === 2 ? (wide ? [37.5, 62.5] : [32, 68]) : wide ? [30, 50, 70] : [20, 50, 80], w = wide && n === 3 ? 19.6 : 24.2;
-    return [...(L ? [[L, 0, w / 2 + .4]] : []), ...xs.slice(0, n).map((x, i) => [C, i, x]), ...(R ? [[R, 0, 100 - w / 2 - .4]] : [])].map(([k, i, x]) => card(k, i, x, row * H + 6, w, seen));
+    return [...(L ? [[L, 0, w / 2 + .4]] : []), ...xs.slice(0, n).map((x, i) => [C, i, x]), ...(R ? [[R, 0, 100 - w / 2 - .4]] : [])].map(([k, i, x]) => card(k, i, x, at[row], w, seen));
   });
   return `<div class="pitch" style="height:${h}px"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M2 1h96v98H2zM2 50h96M24 1v13h52V1M24 99V86h52v13M38 1v5h24V1M38 99v-5h24v5"/><ellipse cx="50" cy="50" rx="14" ry="8"/></svg>${cards.join('')}</div>`;
 }
 function card(k, i, x, y, w, seen) {
-  const l = active(k), p = l[i], b = l[i + S.shape[k]], at = `style="left:${x}%;top:${y}px;width:${w}%"`;
-  if (!p) return `<button class="card empty" data-act="pos" data-v="${k}" ${at}><span class="gap">+</span><span class="nm">Wolne</span>${tag(k)}</button>`;
-  return `<button class="card" data-act="pos" data-v="${k}" ${at}>${seen[p.id] > 1 ? `<em>${seen[p.id]}×</em>` : ''}${shirt(p)}<span class="plate ${tone(p)}"><span class="nm">${esc(last(p.name))}</span><span class="st">${p.rating ? rate(p.rating) : ''}${p.ability ? stars(p.ability) : p.apps != null ? `<small>${total(p)} wyst.</small>` : p.target ? '<small>transfer</small>' : ''}</span><span class="bk ${b ? tone(b) : 'none'}"><i>2</i>${b ? esc(last(b.name)) : 'brak'}</span></span>${tag(k)}</button>`;
+  const l = active(k), n = S.shape[k], p = l[i], at = `style="left:${x}%;top:${y}px;width:${w}%"`;
+  if (!p) return `<button class="card empty" data-act="pos" data-v="${k}" aria-label="${POS[k].name}: wolne miejsce" ${at}><span class="gap">+</span><span class="nm">Wolne</span>${tag(k)}</button>`;
+  // Przy dwóch miejscach na pozycji lista dzieli się między karty: 1, 3, 5 i 2, 4, 6
+  const rest = l.map((b, r) => [b, r]).filter(([, r]) => r >= n && r % n === i);
+  return `<button class="card" data-act="pos" data-v="${k}" ${at}>${seen[p.id] > 1 ? `<em>${seen[p.id]}×</em>` : ''}${shirt(p)}<span class="plate ${tone(p)}"><span class="nm">${esc(last(p.name))}</span><span class="st">${p.rating ? rate(p.rating) : ''}${p.ability ? stars(p.ability) : p.apps != null ? `<small>${total(p)} wyst.</small>` : p.target ? '<small>transfer</small>' : ''}</span>${rest.map(([b, r]) => `<span class="bk ${tone(b)} ${seen[b.id] ? 'else' : ''}"><i>${r + 1}</i>${esc(last(b.name))}</span>`).join('') || '<span class="bk none">brak zmiennika</span>'}</span>${tag(k)}</button>`;
 }
 
 const GROUPS = { all: ['Wszyscy', () => true], gk: ['Bramkarze', p => p.pos.includes('GK')], d: ['Obrona', p => p.pos.some(k => [1].includes(POS[k].line) || /^WB/.test(k))], m: ['Pomoc', p => p.pos.some(k => /^(DM|M|AMC)/.test(k))], a: ['Atak', p => p.pos.some(k => /^(AM[LR]|ST)/.test(k))], leave: ['Odchodzą', p => MARKS[p.mark]?.leaves], marked: ['Oznaczeni', p => p.mark] };
@@ -188,8 +194,9 @@ sheet.addEventListener('click', e => { if (e.target === sheet && !busy && !stack
 
 const posSheet = k => () => {
   const list = depth(k), n = S.shape[k] || 1; let i = 0;
-  return [`${tag(k)} ${POS[k].name}`, `<p class="soft">Pierwszy skład: ${n}. Kolejność ustawiasz strzałkami.${after ? ' Widok po zmianach.' : ''}</p>
-  ${list.map((p, at) => { const on = counts(p), nr = on ? ++i : 0; return `${nr === n + 1 ? '<h3>Rotacja i zmiennicy</h3>' : nr === 1 && on ? '<h3>Pierwszy skład</h3>' : ''}<div class="hr ${tone(p)} ${on ? '' : 'off'}"><i>${nr || '–'}</i><button class="grow" data-act="player" data-v="${p.id}">${shirt(p)}<span class="who"><b>${mark(p)}<span>${esc(p.name)}</span></b><small>${p.target ? esc([STAGE[p.stage], p.price != null && p.kind !== 'free' ? money(p.price) : KIND[p.kind]].join(', ')) : [p.age && `${p.age} l.`, p.apps != null && `${total(p)} wyst.`, p.goals != null && `${p.goals} G`, p.assists != null && `${p.assists} A`].filter(Boolean).join('  ')}${stars(p.ability)}</small></span>${rate(p.rating)}</button>
+  const home = p => used(S.shape).find(x => x !== k && active(x).slice(0, S.shape[x]).includes(p));
+  return [`${tag(k)} ${POS[k].name}`, `<p class="soft">Na tej pozycji: ${people(list.length)}, w pierwszym składzie ${n}. Kolejność ustawiasz strzałkami.${after ? ' Widok po zmianach.' : ''}</p>
+  ${list.map((p, at) => { const on = counts(p), nr = on ? ++i : 0; return `${nr === n + 1 ? '<h3>Rotacja i zmiennicy</h3>' : nr === 1 && on ? '<h3>Pierwszy skład</h3>' : ''}<div class="hr ${tone(p)} ${on ? '' : 'off'}"><i>${nr || '–'}</i><button class="grow" data-act="player" data-v="${p.id}">${shirt(p)}<span class="who"><b>${mark(p)}<span>${esc(p.name)}</span></b><small>${p.target ? esc([STAGE[p.stage], p.price != null && p.kind !== 'free' ? money(p.price) : KIND[p.kind]].join(', ')) : [p.age && `${p.age} l.`, p.apps != null && `${total(p)} wyst.`, p.goals != null && `${p.goals} G`, p.assists != null && `${p.assists} A`].filter(Boolean).join('  ')}${stars(p.ability)}${home(p) ? `<span class="home">Podstawowy na ${tag(home(p))}</span>` : ''}</small></span>${rate(p.rating)}</button>
     <button class="ib" data-act="move" data-k="${k}" data-v="${p.id}" data-d="-1" aria-label="${esc(p.name)}: wyżej" ${at ? '' : 'disabled'}>${icon(I.up)}</button><button class="ib" data-act="move" data-k="${k}" data-v="${p.id}" data-d="1" aria-label="${esc(p.name)}: niżej" ${at < list.length - 1 ? '' : 'disabled'}>${icon(I.down)}</button><button class="ib" data-act="unplace" data-k="${k}" data-v="${p.id}" aria-label="${esc(p.name)}: usuń z pozycji">${icon(I.close)}</button></div>`; }).join('') || '<p class="soft pad">Nikogo tu jeszcze nie ma.</p>'}`,
   `<button class="btn" data-act="addto" data-v="${k}">${icon(I.plus)}Zawodnik</button><button class="btn blue" data-act="target" data-v="${k}">${icon(I.plus)}Transfer</button>`];
 };
@@ -314,7 +321,7 @@ function accept() {
       const { on, known, raw, ...d } = r; let p = findPlayer(squad(), d.name);
       if (!p && (p = findPlayer(targets(), d.name))) { join(p); fresh++; } // planowany transfer pojawił się w kadrze
       if (!p) { fresh++; p = { id: uid(), name: d.name, pos: [], extra: [] }; S.players.push(p); }
-      absorb(p, d);
+      const was = String(p.pos); absorb(p, d); if (String(p.pos) !== was) settle(S, p);
     }
     assign(S);
   }, () => `Nowi: ${fresh}, odświeżeni: ${list.length - fresh}`);
@@ -345,9 +352,11 @@ async function useKey(k) {
 }
 
 /* ---------- Zdarzenia ---------- */
-const drop = id => { S.players = S.players.filter(p => p.id !== id); for (const k of KEYS) if (S.depth[k]) S.depth[k] = S.depth[k].filter(i => i !== id); };
+const drop = id => { for (const k of KEYS) if (S.off[k]) S.off[k] = S.off[k].filter(i => i !== id); S.players = S.players.filter(p => p.id !== id); for (const k of KEYS) if (S.depth[k]) S.depth[k] = S.depth[k].filter(i => i !== id); };
 const join = p => { for (const k of ['target', 'stage', 'kind', 'when', 'prio', 'club', 'price']) delete p[k]; };
 const reshape = () => assign(S);
+/** Od pierwszej ręcznej zmiany kolejność należy do użytkownika. */
+const mine = () => { S.touched = true; };
 const ACT = {
   tab: v => { tab = v; render(); scrollTo(0, 0); }, after: v => { after = v === '1'; render(); }, pview: v => { planView = v; render(); },
   scan: () => open(scanSheet), shot: () => $('#shot').click(), pick: () => $('#pick').click(), settings: () => open(settings), formation: () => open(formSheet), lost: () => open(lostSheet),
@@ -355,13 +364,14 @@ const ACT = {
   filter: v => { filter = v; const x = $('.chips').scrollLeft; render(); $('.chips').scrollLeft = x; }, sort: v => { if (sort === v) desc = !desc; else { sort = v; desc = !['pos', 'name', 'age'].includes(v); } render(); },
   pos: v => open(posSheet(v)), player: v => open(playerSheet(v)), addto: v => open(addSheet(v)), toplace: v => open(placeSheet(v)),
   new: () => open(editSheet(null, false)), target: v => open(editSheet(null, true, v)), edit: v => open(editSheet(v)),
-  move: (v, d) => change(() => { const l = S.depth[d.k], i = l.indexOf(v), j = i + +d.d; if (l[j] != null) [l[i], l[j]] = [l[j], l[i]]; }),
-  unplace: (v, d) => change(() => { S.depth[d.k] = S.depth[d.k].filter(i => i !== v); }, 'Zdjęty z pozycji'),
-  place: (v, d) => { stack.pop(); change(() => { (S.depth[d.k] ||= []).push(v); }, `${get(v).name}: ${POS[d.k].name.toLowerCase()}`); },
+  move: (v, d) => change(() => { mine(); const l = S.depth[d.k], i = l.indexOf(v), j = i + +d.d; if (l[j] != null) [l[i], l[j]] = [l[j], l[i]]; }),
+  unplace: (v, d) => change(() => { mine(); (S.off[d.k] ||= []).push(v); S.depth[d.k] = S.depth[d.k].filter(i => i !== v); }, 'Zdjęty z pozycji'),
+  place: (v, d) => { stack.pop(); change(() => { mine(); S.off[d.k] = (S.off[d.k] || []).filter(i => i !== v); (S.depth[d.k] ||= []).push(v); }, `${get(v).name}: ${POS[d.k].name.toLowerCase()}`); },
   mark: (v, d) => change(() => { const p = get(d.id); p.mark = p.mark === v ? null : v; }), stage: (v, d) => change(() => { get(d.id).stage = v; }),
-  signed: v => change(() => join(get(v)), 'Dołączył do kadry'),
+  signed: v => change(() => { join(get(v)); mine(); assign(S); }, 'Dołączył do kadry'),
   gone: v => { const n = get(v).name; stack.pop(); change(() => drop(v), `${n} odszedł z kadry`); },
   del: v => { const n = get(v).name; change(() => drop(v), `Usunięto: ${n}`); },
+  auto: () => { change(() => { S.old = S.depth; S.depth = { ...S.depth }; S.touched = false; arrange(S); }, 'Zawodnicy ułożeni od nowa'); }, old: () => change(() => { [S.depth, S.old] = [S.old, S.depth]; S.touched = true; }, 'Przywrócona poprzednia kolejność'),
   setform: v => change(() => { S.formation = v; S.shape = { ...FORMATIONS[v] }; reshape(); }),
   step: (v, d) => change(() => { const n = (S.shape[d.k] || 0) + +d.d; if (n > 0) S.shape[d.k] = n; else delete S.shape[d.k]; const same = Object.entries(FORMATIONS).find(([, s]) => KEYS.every(k => (s[k] || 0) === (S.shape[k] || 0))); S.formation = same ? same[0] : 'Własne'; reshape(); }),
   accept, color: v => change(() => { S.team.color = S.team.shirt = v; if (S.team.second === v) S.team.second = '#f4efe2'; }), theme: v => change(() => { S.team.theme = v; }), lang: v => change(() => { S.team.lang = v; }), cur: v => change(() => { S.team.cur = v; }),
@@ -408,15 +418,21 @@ document.addEventListener('submit', e => {
   if (!stack.length) sheet.close();
   if (target && !id) after = true;
   change(() => {
-    if (id) { Object.assign(get(id), v); assign(S, new Set([id])); return; }
+    if (id) { const p = get(id), was = String(p.pos); Object.assign(p, v); if (String(p.pos) !== was) { settle(S, p); if (p.target) for (const k of options(p, S.shape).slice(0, 1)) if (!KEYS.some(x => (S.depth[x] || []).includes(id))) (S.depth[k] ||= []).push(id); } assign(S); return; }
     const p = { id: uid(), extra: [], ...v, ...(target && { target: true }) }; S.players.push(p);
-    // Transfer trafia zaraz za pierwszy skład, żeby był widoczny; dalej decydują strzałki
-    const ks = f.dataset.k && pos.includes(f.dataset.k) ? [f.dataset.k] : options(p, S.shape).slice(0, 1);
-    for (const k of ks) { const l = S.depth[k] ||= []; target ? l.splice(p.prio ? 0 : Math.min(l.length, S.shape[k] || 1), 0, p.id) : l.push(p.id); }
+    if (!target) return assign(S);
+    // Transfer trafia zaraz za pierwszy skład, priorytet na czoło; dalej decydują strzałki
+    const k = pos.includes(f.dataset.k) ? f.dataset.k : options(p, S.shape)[0];
+    if (k) { const l = S.depth[k] ||= []; l.splice(p.prio ? 0 : Math.min(l.length, S.shape[k] || 1), 0, p.id); }
   }, id ? 'Zapisane' : target ? 'Transfer dodany do planu' : 'Zawodnik dodany');
 });
 
+// Układ sprzed wersji 4 był błędny: układamy raz od nowa, a poprzedni zostaje pod przyciskiem
+const stale = D.clubs.filter(c => c.layout !== 2);
+for (const c of stale) { c.layout = 2; if (c.players.length) { c.old = c.depth; c.depth = { ...c.depth }; arrange(c); } }
+if (stale.length) save();
 render(); auto();
+if (stale.some(c => c.players.length)) toast('Zawodnicy ułożeni od nowa według swoich pozycji.');
 if ('serviceWorker' in navigator) {
   // Nowa wersja włącza się sama, o ile nic akurat nie jest otwarte
   const had = !!navigator.serviceWorker.controller; let waiting = false;
